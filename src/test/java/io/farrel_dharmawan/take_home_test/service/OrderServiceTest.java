@@ -1,13 +1,18 @@
 package io.farrel_dharmawan.take_home_test.service;
 
+import io.farrel_dharmawan.take_home_test.dto.request.CancelOrderRequest;
 import io.farrel_dharmawan.take_home_test.dto.request.LineItemRequest;
 import io.farrel_dharmawan.take_home_test.dto.request.OrderCreateRequest;
 import io.farrel_dharmawan.take_home_test.dto.request.OrderUpdateRequest;
 import io.farrel_dharmawan.take_home_test.dto.response.OrderResponse;
+import io.farrel_dharmawan.take_home_test.exception.IllegalStatusTransitionException;
+import io.farrel_dharmawan.take_home_test.exception.ItemsImmutableException;
 import io.farrel_dharmawan.take_home_test.exception.ResourceNotFoundException;
 import io.farrel_dharmawan.take_home_test.model.Order;
 import io.farrel_dharmawan.take_home_test.model.enums.OrderStatus;
 import io.farrel_dharmawan.take_home_test.repository.OrderRepository;
+import io.farrel_dharmawan.take_home_test.service.strategy.OrderSortFactory;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -33,6 +38,9 @@ class OrderServiceTest {
 
     @Mock
     private OrderRepository orderRepository;
+
+    @Mock
+    private OrderSortFactory sortFactory;
 
     @InjectMocks
     private OrderService orderService;
@@ -94,35 +102,31 @@ class OrderServiceTest {
 
     @Test
     void getAllOrders_Success_ReturnsPagedResults() {
-        Order order1 = new Order();
-        order1.setOrderId(UUID.randomUUID());
-        order1.setCustomerName("Andi");
+        Order order1 = new Order(); order1.setOrderId(UUID.randomUUID()); order1.setCustomerName("Andi");
+        Order order2 = new Order(); order2.setOrderId(UUID.randomUUID()); order2.setCustomerName("Budi");
 
-        Order order2 = new Order();
-        order2.setOrderId(UUID.randomUUID());
-        order2.setCustomerName("Budi");
+        Sort sort = Sort.by(Sort.Direction.DESC, "createdAt");
+        when(sortFactory.getSort("newest")).thenReturn(sort);
 
-        Pageable pageable = PageRequest.of(0, 20, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Pageable pageable = PageRequest.of(0, 20, sort);
         Page<Order> orderPage = new PageImpl<>(List.of(order1, order2), pageable, 2);
-
         when(orderRepository.findAll(pageable)).thenReturn(orderPage);
 
-        Page<OrderResponse> result = orderService.getAllOrders(pageable);
+        Page<OrderResponse> result = orderService.getAllOrders(0, 20, "newest");
 
         assertEquals(2, result.getTotalElements());
         assertEquals("Andi", result.getContent().get(0).getCustomerName());
-        assertEquals("Budi", result.getContent().get(1).getCustomerName());
-        verify(orderRepository, times(1)).findAll(pageable);
     }
-
     @Test
     void getAllOrders_Success_ReturnsEmptyPageWhenNoOrders() {
-        Pageable pageable = PageRequest.of(0, 20);
-        Page<Order> emptyPage = new PageImpl<>(List.of(), pageable, 0);
+        Sort sort = Sort.by(Sort.Direction.DESC, "createdAt");
+        when(sortFactory.getSort("newest")).thenReturn(sort);
 
+        Pageable pageable = PageRequest.of(0, 20, sort);
+        Page<Order> emptyPage = new PageImpl<>(List.of(), pageable, 0);
         when(orderRepository.findAll(pageable)).thenReturn(emptyPage);
 
-        Page<OrderResponse> result = orderService.getAllOrders(pageable);
+        Page<OrderResponse> result = orderService.getAllOrders(0, 20, "newest");
 
         assertEquals(0, result.getTotalElements());
         assertTrue(result.getContent().isEmpty());
@@ -134,12 +138,14 @@ class OrderServiceTest {
         order3.setOrderId(UUID.randomUUID());
         order3.setCustomerName("Citra");
 
-        Pageable pageable = PageRequest.of(1, 2);
-        Page<Order> orderPage = new PageImpl<>(List.of(order3), pageable, 3);
+        Sort sort = Sort.by(Sort.Direction.DESC, "createdAt");
+        when(sortFactory.getSort("newest")).thenReturn(sort);
 
+        Pageable pageable = PageRequest.of(1, 2, sort);
+        Page<Order> orderPage = new PageImpl<>(List.of(order3), pageable, 3);
         when(orderRepository.findAll(pageable)).thenReturn(orderPage);
 
-        Page<OrderResponse> result = orderService.getAllOrders(pageable);
+        Page<OrderResponse> result = orderService.getAllOrders(1, 2, "newest");
 
         assertEquals(1, result.getNumber());
         assertEquals(3, result.getTotalElements());
@@ -174,54 +180,49 @@ class OrderServiceTest {
     }
 
     @Test
-    void updateOrder_Success_ChangesStatusWhenProvided() {
+    void updateOrder_Success_UpdatesNameOnlyWhenPaid() {
         UUID id = UUID.randomUUID();
         Order existing = new Order();
         existing.setOrderId(id);
-        existing.setCustomerName("Andi");
-
-        LineItemRequest item = new LineItemRequest();
-        item.setProductName("Apple");
-        item.setQuantity(1);
-        item.setUnitPrice(BigDecimal.ONE);
+        existing.setCustomerName("Old Name");
+        existing.setStatus(OrderStatus.PAID); 
 
         OrderUpdateRequest request = new OrderUpdateRequest();
-        request.setCustomerName("Andi");
-        request.setItems(List.of(item));
-        request.setStatus(OrderStatus.PAID);
+        request.setCustomerName("New Name");
+     
+        request.setItems(null); 
 
         when(orderRepository.findById(id)).thenReturn(Optional.of(existing));
         when(orderRepository.saveAndFlush(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
 
         OrderResponse response = orderService.updateOrder(id, request);
 
-        assertEquals(OrderStatus.PAID, response.getStatus());
+        assertEquals("New Name", response.getCustomerName());
+        assertEquals(OrderStatus.PAID, response.getStatus()); 
     }
 
     @Test
-    void updateOrder_Success_KeepsStatusWhenOmitted() {
+    void updateOrder_Failure_ThrowsItemsImmutableExceptionWhenPaidAndItemsProvided() {
         UUID id = UUID.randomUUID();
         Order existing = new Order();
         existing.setOrderId(id);
-        existing.setCustomerName("Andi");
         existing.setStatus(OrderStatus.PAID);
+        existing.setPaid(true);
 
-        LineItemRequest item = new LineItemRequest();
-        item.setProductName("Apple");
-        item.setQuantity(1);
-        item.setUnitPrice(BigDecimal.ONE);
+        LineItemRequest newItem = new LineItemRequest(); 
+        newItem.setProductName("Orange");
 
         OrderUpdateRequest request = new OrderUpdateRequest();
-        request.setCustomerName("Andi");
-        request.setItems(List.of(item));
+        request.setCustomerName("New Name");
+        request.setItems(List.of(newItem)); 
 
         when(orderRepository.findById(id)).thenReturn(Optional.of(existing));
-        when(orderRepository.saveAndFlush(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        OrderResponse response = orderService.updateOrder(id, request);
-
-        assertEquals(OrderStatus.PAID, response.getStatus());
+        assertThrows(ItemsImmutableException.class, () -> orderService.updateOrder(id, request));
+        verify(orderRepository, never()).saveAndFlush(any());
     }
+
+
 
     @Test
     void updateOrder_Failure_ThrowsNotFoundException() {
@@ -259,5 +260,53 @@ class OrderServiceTest {
 
         verify(orderRepository, times(1)).existsById(fakeId);
         verify(orderRepository, never()).deleteById(any());
+    }
+
+    @Test
+    void payOrder_Success_TransitionsToPaidAndSetsBoolean() {
+        UUID id = UUID.randomUUID();
+        Order existing = new Order();
+        existing.setOrderId(id);
+        existing.setStatus(OrderStatus.CREATED);
+        existing.setPaid(false);
+
+        when(orderRepository.findById(id)).thenReturn(Optional.of(existing));
+        when(orderRepository.saveAndFlush(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrderResponse response = orderService.payOrder(id);
+
+        assertEquals(OrderStatus.PAID, response.getStatus());
+        assertTrue(existing.isPaid()); 
+    }
+
+    @Test
+    void shipOrder_Failure_ThrowsIllegalTransitionWhenNotPaid() {
+        UUID id = UUID.randomUUID();
+        Order existing = new Order();
+        existing.setOrderId(id);
+        existing.setStatus(OrderStatus.CREATED); 
+
+        when(orderRepository.findById(id)).thenReturn(Optional.of(existing));
+
+        assertThrows(IllegalStatusTransitionException.class, () -> orderService.shipOrder(id));
+    }
+
+    @Test
+    void cancelOrder_Success_SetsReasonAndStatus() {
+        UUID id = UUID.randomUUID();
+        Order existing = new Order();
+        existing.setOrderId(id);
+        existing.setStatus(OrderStatus.CREATED);
+
+        CancelOrderRequest request = new CancelOrderRequest();
+        request.setReason("Changed my mind");
+
+        when(orderRepository.findById(id)).thenReturn(Optional.of(existing));
+        when(orderRepository.saveAndFlush(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrderResponse response = orderService.cancelOrder(id, request);
+
+        assertEquals(OrderStatus.CANCELLED, response.getStatus());
+        assertEquals("Changed my mind", existing.getCancellationReason());
     }
 }

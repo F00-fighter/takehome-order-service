@@ -49,6 +49,11 @@ public class Order {
     @UpdateTimestamp
     private Instant updatedAt;
 
+    @Column(length = 300)
+    private String cancellationReason;
+
+    private boolean paid = false;
+
     public void addItem(LineItem item) {
         items.add(item);
         item.setOrder(this);

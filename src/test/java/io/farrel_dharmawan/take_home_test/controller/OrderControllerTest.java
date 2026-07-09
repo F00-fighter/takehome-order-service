@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -142,22 +144,8 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.message").value("Malformed request body"));
     }
 
-    @Test
-    void updateOrder_Failure_InvalidEnumValue_Returns400() throws Exception {
-        String body = """
-                {
-                "customerName": "Andi",
-                "items": [{ "productName": "Apple", "quantity": 1, "unitPrice": 1.00 }],
-                "status": "BANANA"
-                }
-                """;
 
-        mockMvc.perform(put("/api/orders/{id}", UUID.randomUUID())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isBadRequest());
-    }
-
+  
     @Test
     void getOrder_Success_Returns200() throws Exception {
         UUID id = UUID.randomUUID();
@@ -188,10 +176,12 @@ class OrderControllerTest {
     void listOrders_Success_Returns200() throws Exception {
         OrderResponse order = sampleOrderResponse(UUID.randomUUID());
         Page<OrderResponse> page = new PageImpl<>(List.of(order), PageRequest.of(0, 20), 1);
+        when(orderService.getAllOrders(anyInt(), anyInt(), anyString())).thenReturn(page);
 
-        when(orderService.getAllOrders(any())).thenReturn(page);
-
-        mockMvc.perform(get("/api/orders").param("page", "0").param("size", "20"))
+        mockMvc.perform(get("/api/orders")
+                        .param("page", "0")
+                        .param("size", "20")
+                        .param("sort", "newest"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].orderId").value(order.getOrderId().toString()));
     }
@@ -265,5 +255,85 @@ class OrderControllerTest {
 
         mockMvc.perform(delete("/api/orders/{id}", id))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void payOrder_Success_Returns200() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(orderService.payOrder(id)).thenReturn(sampleOrderResponse(id));
+
+        mockMvc.perform(post("/api/orders/{id}/pay", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Order marked as paid"));
+    }
+
+    @Test
+    void shipOrder_Success_Returns200() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(orderService.shipOrder(id)).thenReturn(sampleOrderResponse(id));
+
+        mockMvc.perform(post("/api/orders/{id}/ship", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Order marked as shipped"));
+    }
+
+    @Test
+    void deliverOrder_Success_Returns200() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(orderService.deliverOrder(id)).thenReturn(sampleOrderResponse(id));
+
+        mockMvc.perform(post("/api/orders/{id}/deliver", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Order marked as delivered"));
+    }
+
+    @Test
+    void cancelOrder_Success_Returns200() throws Exception {
+        UUID id = UUID.randomUUID();
+        io.farrel_dharmawan.take_home_test.dto.request.CancelOrderRequest request = 
+                new io.farrel_dharmawan.take_home_test.dto.request.CancelOrderRequest();
+        request.setReason("Customer changed mind");
+
+        when(orderService.cancelOrder(any(UUID.class), any())).thenReturn(sampleOrderResponse(id));
+
+        mockMvc.perform(post("/api/orders/{id}/cancel", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Order cancelled"));
+    }
+
+    @Test
+    void payOrder_Failure_IllegalTransition_Returns409() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(orderService.payOrder(id))
+                .thenThrow(new io.farrel_dharmawan.take_home_test.exception.IllegalStatusTransitionException("Cannot transition to PAID"));
+
+        mockMvc.perform(post("/api/orders/{id}/pay", id))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Cannot transition to PAID"));
+    }
+
+    @Test
+    void updateOrder_Failure_ItemsImmutable_Returns409() throws Exception {
+        UUID id = UUID.randomUUID();
+        
+        LineItemRequest item = new LineItemRequest();
+        item.setProductName("Apple");
+        item.setQuantity(1);
+        item.setUnitPrice(BigDecimal.ONE);
+
+        OrderUpdateRequest request = new OrderUpdateRequest();
+        request.setCustomerName("Andi");
+        request.setItems(List.of(item));
+
+        when(orderService.updateOrder(any(UUID.class), any()))
+                .thenThrow(new io.farrel_dharmawan.take_home_test.exception.ItemsImmutableException("Items cannot be modified"));
+
+        mockMvc.perform(put("/api/orders/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Items cannot be modified"));
     }
 }
