@@ -1,6 +1,7 @@
 package io.farrel_dharmawan.take_home_test.service;
 
 import io.farrel_dharmawan.take_home_test.dto.request.OrderCreateRequest;
+import io.farrel_dharmawan.take_home_test.dto.request.OrderUpdateRequest;
 import io.farrel_dharmawan.take_home_test.dto.response.OrderResponse;
 import io.farrel_dharmawan.take_home_test.dto.response.LineItemResponse;
 import io.farrel_dharmawan.take_home_test.exception.ResourceNotFoundException;
@@ -61,6 +62,29 @@ public class OrderService {
         orderRepository.deleteById(id);
     }
 
+    @Transactional
+    public OrderResponse updateOrder(UUID id, OrderUpdateRequest request) {
+        Order order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + id));
+        order.setCustomerName(request.getCustomerName());
+        order.getItems().clear();
+        request.getItems().forEach(itemDto -> {
+            LineItem lineItem = new LineItem();
+            lineItem.setProductName(itemDto.getProductName());
+            lineItem.setQuantity(itemDto.getQuantity());
+            lineItem.setUnitPrice(itemDto.getUnitPrice());
+            order.addItem(lineItem);
+        });
+        if (request.getStatus() != null) {
+            order.setStatus(request.getStatus());
+        }
+        order.recalculateTotal();
+
+        Order updatedOrder = orderRepository.saveAndFlush(order);
+
+        return mapToResponse(updatedOrder);
+    }
+    
     private OrderResponse mapToResponse(Order order) {
         return OrderResponse.builder()
                 .orderId(order.getOrderId())

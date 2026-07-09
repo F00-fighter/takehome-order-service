@@ -1,6 +1,7 @@
 package io.farrel_dharmawan.take_home_test.controller;
 
 import io.farrel_dharmawan.take_home_test.dto.request.OrderCreateRequest;
+import io.farrel_dharmawan.take_home_test.dto.request.OrderUpdateRequest;
 import io.farrel_dharmawan.take_home_test.dto.response.OrderResponse;
 import io.farrel_dharmawan.take_home_test.service.OrderService;
 
@@ -76,6 +77,22 @@ public class OrderController {
         ApiResponse<Void> response = ApiResponse.<Void>builder()
                 .status(HttpStatus.OK.value()) 
                 .message("Order deleted successfully")
+                .build();
+                
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<ApiResponse<OrderResponse>> updateOrder(
+            @PathVariable UUID id, 
+            @Valid @RequestBody OrderUpdateRequest request) {
+        
+        OrderResponse orderData = orderService.updateOrder(id, request);
+        
+        ApiResponse<OrderResponse> response = ApiResponse.<OrderResponse>builder()
+                .status(HttpStatus.OK.value())
+                .message("Order updated successfully")
+                .data(orderData)
                 .build();
                 
         return ResponseEntity.ok(response);

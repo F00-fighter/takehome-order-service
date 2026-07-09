@@ -14,6 +14,6 @@ public class OrderCreateRequest {
     private String customerName;
 
     @NotEmpty(message = "Items list cannot be empty")
-    @Valid // Validates the items inside the list
+    @Valid 
     private List<LineItemRequest> items;
 }

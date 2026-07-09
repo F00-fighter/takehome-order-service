@@ -40,7 +40,6 @@ public class LineItem {
     @Min(value = 0, message = "Unit price cannot be negative")
     private BigDecimal unitPrice;
 
-    // A helper method for the server to compute the total
     public BigDecimal getLineItemTotal() {
         return unitPrice.multiply(BigDecimal.valueOf(quantity));
     }
